@@ -11,6 +11,13 @@
 --   probe --cooldown       замерить кулдаун ME getItemsInNetwork (ждёт до ~2 минут)
 --   probe --toggle=1       ВКЛЮЧАЕТ/ВЫКЛЮЧАЕТ реактор #1, чтобы замерить реакцию (спросит подтверждение)
 --   probe --all            опросить вообще все компоненты, а не только известные типы
+--   probe --type=transposer           только компоненты этого типа (можно начало имени и несколько через запятую:
+--                                     --type=transposer,redstone,me_). Для типа без описания в списке выше — тоже работает
+--   probe --type=transposer --slots=27   сколько слотов инвентаря показывать на каждой стороне (по умолчанию 54)
+--
+-- Методы, которым нужна сторона (side), вызываются для всех 6 сторон. Методы с другими обязательными
+-- аргументами не вызываются — в отчёте их сигнатура. У компонентов с инвентарём (транспозер, адаптер с
+-- инвентарём) показывается содержимое слотов по сторонам.
 --
 -- Выгрузить отчёт:  pastebin put /home/probe_report.txt
 
@@ -35,12 +42,45 @@ end
 local WATCH = optNum("watch", 120) or 0
 local REACTOR_N = optNum("reactor") -- если не указан, берём первый работающий
 local TOGGLE = optNum("toggle")
+local SLOTS = optNum("slots", 54) or 54
+-- --type=a,b или --type a: какие типы опрашивать (по началу имени)
+local TYPES
+do
+    local v = opts.type
+    if v == true then v = table.remove(args, 1) end
+    if type(v) == "string" and v ~= "" then
+        TYPES = {}
+        for t in v:gmatch("[^,%s]+") do TYPES[#TYPES + 1] = t:lower() end
+    end
+end
 
 local function isKnownType(t)
     return t:match("^htc_reactors") or t:match("^me_") or t == "flux_controller" or t == "chat_box"
 end
 
+-- Опрашивать ли тип: при --type — только перечисленные, иначе известные (или все при --all)
+local function wanted(t)
+    if TYPES then
+        local lt = t:lower()
+        for _, p in ipairs(TYPES) do if lt:sub(1, #p) == p then return true end end
+        return false
+    end
+    return opts.all or isKnownType(t)
+end
+
 local SAFE_PREFIX = {"^get", "^is", "^has", "^can"}
+-- названия выровнены пробелами (string.format считает байты, а не буквы)
+local SIDES = {[0] = "низ   ", "верх  ", "север ", "юг    ", "запад ", "восток"}
+
+-- Аргументы метода из описания component.doc: "function(side:number[, tank:number]):table -- ..."
+-- -> строка параметров и только обязательные (без [...]); nil, если описания нет
+local function params(doc)
+    if type(doc) ~= "string" then return nil end
+    local all = doc:match("^%s*function%s*%((.-)%)")
+    if not all then return nil end
+    local req = all:gsub("%b[]", ""):gsub("^[%s,]+", ""):gsub("[%s,]+$", "")
+    return all, req
+end
 -- У ME десятки методов, часть возвращает огромные списки. Для ME вызываем только эти
 local ME_CALL = {
     getAvgPowerUsage = true, getAvgPowerInjection = true, getIdlePowerUsage = true,
@@ -205,17 +245,53 @@ local function probeType(ctype)
         w("-- #", i, " ", a)
         for _, name in ipairs(names) do
             if (isME and ME_CALL[name]) or (not isME and isSafe(name)) then
-                local dt, r = timed(p[name])
-                local text
-                if r[1] and SUMMARY[name] then text = SUMMARY[name](r[2]) else text = fmtResult(r) end
-                w(string.format("  %-32s %5.2fс  %s", name, dt, text))
+                local all, req = params(component.doc(a, name))
+                if not req or req == "" then
+                    local dt, r = timed(p[name])
+                    local text
+                    if r[1] and SUMMARY[name] then text = SUMMARY[name](r[2]) else text = fmtResult(r) end
+                    w(string.format("  %-32s %5.2fс  %s", name, dt, text))
+                elseif req:match("^side[%w_]*:number$") then
+                    -- нужна сторона: все 6 сторон
+                    w(string.format("  %-32s по сторонам:", name))
+                    for side = 0, 5 do
+                        local dt, r = timed(p[name], side)
+                        w(string.format("    %d %s %5.2fс  %s", side, SIDES[side], dt, fmtResult(r)))
+                    end
+                else
+                    w(string.format("  %-32s не вызывался: нужны аргументы (%s)", name, all))
+                end
+            end
+        end
+        -- инвентарь по сторонам (транспозер, адаптер с инвентарём): непустые слоты
+        if methods.getInventorySize ~= nil and methods.getStackInSlot ~= nil then   -- значение = direct (может быть false)
+            w("  -- Инвентари по сторонам (до ", SLOTS, " слотов на сторону):")
+            for side = 0, 5 do
+                local ok, size = pcall(p.getInventorySize, side)
+                if ok and tonumber(size) and size > 0 then
+                    local filled = 0
+                    w(string.format("    %d %s слотов: %d", side, SIDES[side], size))
+                    for slot = 1, math.min(size, SLOTS) do
+                        local ok2, st = pcall(p.getStackInSlot, side, slot)
+                        if ok2 and type(st) == "table" then
+                            filled = filled + 1
+                            w(string.format("      [%d] %s x%s  (%s)%s", slot, tostring(st.name), tostring(st.size),
+                                tostring(st.label), st.damage and st.damage ~= 0 and (" damage=" .. tostring(st.damage)) or ""))
+                        elseif not ok2 then
+                            w(string.format("      [%d] ОШИБКА: %s", slot, tostring(st)))
+                            break
+                        end
+                    end
+                    if filled == 0 then w("      (пусто)") end
+                    if size > SLOTS then w("      ...ещё ", size - SLOTS, " слотов не показано (--slots=N)") end
+                end
             end
         end
     end
 
     local p = component.proxy(addr)
     for _, name in ipairs(CHEAP) do
-        if methods[name] and pcall(p[name]) then
+        if methods[name] ~= nil and pcall(p[name]) then   -- значение = direct (может быть false)
             local t0 = computer.uptime()
             for _ = 1, 20 do pcall(p[name]) end
             local dt = computer.uptime() - t0
@@ -226,8 +302,13 @@ local function probeType(ctype)
     w("")
 end
 
+if TYPES then
+    local found = false
+    for _, t in ipairs(typeNames) do if wanted(t) then found = true end end
+    if not found then w("!!! Нет компонентов типа: ", table.concat(TYPES, ", ")) say("Нет компонентов типа: ", table.concat(TYPES, ", ")) end
+end
 for _, t in ipairs(typeNames) do
-    if opts.all or isKnownType(t) then
+    if wanted(t) then
         local ok, err = pcall(probeType, t)
         if not ok then w("!!! ошибка при опросе ", t, ": ", tostring(err)) w("") end
     end
@@ -236,6 +317,7 @@ end
 -------------------------------------------------------------------------------
 -- ME: где искать хладагент и есть ли кулдауны
 local meAddr = (byType.me_controller or byType.me_interface or {})[1]
+if TYPES and not (wanted("me_controller") or wanted("me_interface")) then meAddr = nil end
 if meAddr then
     local me = component.proxy(meAddr)
     say("ME: жидкости и кулдауны...")
@@ -318,6 +400,7 @@ local function rodsStats(rods)
     return n, sum, mn, mx
 end
 
+if TYPES and not wanted("htc_reactors_nuclear_reactor") then WATCH = 0 end
 if WATCH > 0 and not REACTOR_N then
     for i, a in ipairs(reactors) do
         local ok, work = pcall(component.proxy(a).hasWork)
