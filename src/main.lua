@@ -79,8 +79,26 @@ else
 end
 
 app:init()
+
+-- Вывод на очки OpenGlasses (если компонент подключён)
+local glasses = require("ui.glasses").new(app)
+if glasses then
+  local warned = false
+  app.scheduler:every("glasses", 1, function(now)
+    local ok, err = glasses:tick(now)
+    if not ok and not warned then
+      warned = true
+      app.log:warn("Очки: " .. tostring(err))
+    elseif ok then
+      warned = false
+    end
+  end, 0.7)
+end
+
 if app.ui and app.cfg.firstStart then app.ui:openModal(require("ui.screens.settings")) end
 app:run()
+
+if glasses then glasses:clear() end
 
 if buffer then
     buffer.clear(0x000000)
