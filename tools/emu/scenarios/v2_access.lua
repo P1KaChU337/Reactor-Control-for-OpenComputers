@@ -7,7 +7,7 @@ local fs = require("filesystem")
 fs.makeDirectory("/home/reactorcontrol/data")
 local f = io.open("/home/reactorcontrol/data/config.cfg", "w")
 -- как после переноса из v1: конфиг считает, что Marsik уже добавлен, а на компьютере никого нет
-f:write('{firstStart = false, users = {"Marsik"}, usersApplied = {"Marsik"}, threshold = 500000}')
+f:write('{firstStart = false, splash = false, users = {"Marsik"}, usersApplied = {"Marsik"}, threshold = 500000}')
 f:close()
 emu.online = {}                     -- Marsik пока не в сети
 local rs = {}

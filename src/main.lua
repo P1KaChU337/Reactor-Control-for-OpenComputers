@@ -37,6 +37,7 @@ local app = App.new({
     configPath = ROOT .. "/data/config.cfg",
     legacyConfigPath = "/home/data/config.lua",
     logPath = ROOT .. "/data/reactor.log",
+    statsPath = ROOT .. "/data/stats.cfg",
 })
 
 local buffer
@@ -76,6 +77,10 @@ else
     local ui = UI.new(app, buffer, {imagesDir = ROOT .. "/images"})
     ui:attach()
     app.ui = ui
+    if app.cfg.splash then
+        ui:startSplash()
+        ui:frame(true)   -- первый кадр заставки — сразу, пока идёт поиск реакторов
+    end
 end
 
 app:init()

@@ -157,8 +157,12 @@ function Actions:apply(commands)
             if c.op == "stop" and r.running then
                 doStop(self, r)
                 self.app.log:warn("Реактор #" .. r.slot .. " остановлен защитой: " .. tostring(protection.TEXT[c.reason] or c.reason))
+                if self.app.stats then self.app.stats:count("protectStops") end
             elseif c.op == "start" and not r.running and c.reason == "auto" then
-                if doStart(self, r) then self.app.log:ok("Реактор #" .. r.slot .. " (" .. kindName(r) .. ") запущен автоматически") end
+                if doStart(self, r) then
+                    self.app.log:ok("Реактор #" .. r.slot .. " (" .. kindName(r) .. ") запущен автоматически")
+                    if self.app.stats then self.app.stats:count("autoStarts") end
+                end
             elseif c.op == "start" and not r.running then
                 if doStart(self, r) then self.app.log:ok("Реактор #" .. r.slot .. " запущен") end
             end

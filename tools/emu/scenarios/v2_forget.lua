@@ -11,7 +11,7 @@ emu.queue = {}
 local fs = require("filesystem")
 fs.makeDirectory("/home/reactorcontrol/data")
 local f = io.open("/home/reactorcontrol/data/config.cfg", "w")
-f:write('{firstStart = false, users = {"Boss"}, usersApplied = {"Boss"}, reactorSlots = {["dead-reactor"] = 1, ["'
+f:write('{firstStart = false, splash = false, users = {"Boss"}, usersApplied = {"Boss"}, reactorSlots = {["dead-reactor"] = 1, ["'
     .. rs[1].address .. '"] = 2, ["' .. rs[2].address .. '"] = 3, ["' .. rs[3].address .. '"] = 4}}')
 f:close()
 emu.at(3, function() emu.dump(OUT .. "/forget_01_offline.txt") end)

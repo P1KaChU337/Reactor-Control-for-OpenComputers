@@ -9,7 +9,7 @@ emu.install("../../src", "/home/reactorcontrol")
 local fs = require("filesystem")
 fs.makeDirectory("/home/reactorcontrol/data")
 local f = io.open("/home/reactorcontrol/data/config.cfg", "w")
-f:write('{firstStart = false, users = {"Player"}, usersApplied = {"Player"}, threshold = 1000000, theme = "dark"}')
+f:write('{firstStart = false, splash = false, users = {"Player"}, usersApplied = {"Player"}, threshold = 1000000, theme = "dark"}')
 f:close()
 
 local reactors = {}
@@ -34,7 +34,7 @@ emu.at(100, function() shot("04_buffer_fault") end)
 emu.at(101, function() me.state.fluid = 500000 end)          -- мало хладагента в МЭ
 emu.at(150, function() shot("05_me_low") end)
 emu.at(151, function() emu.touch(6, 45) end)                  -- настройки
-emu.at(153, function() emu.touch(45, 15) end)                 -- поле порога
+emu.at(153, function() emu.touch(45, 14) end)                 -- поле порога
 emu.at(154, function() emu.key(string.byte("5"), 6) end)
 emu.at(155, function() shot("06_settings") end)
 emu.at(156, function() emu.touch(5, 5) end)                   -- мимо окна: выйти без сохранения
@@ -49,8 +49,8 @@ emu.at(211, function() reactors[2].state.supply = true end)
 emu.at(212, function() emu.touch(60, 20) end)                 -- «Включить» на виджете №2 (после аварии буфера)
 emu.at(220, function() shot("10_manual_start") end)
 emu.at(221, function() emu.touch(6, 45) end)                  -- настройки
-emu.at(222, function() emu.touch(45, 19) end)                 -- тема: светлая
-emu.at(223, function() emu.touch(50, 34) end)                 -- «Сохранить и выйти»
+emu.at(222, function() emu.touch(45, 18) end)                 -- тема: светлая
+emu.at(223, function() emu.touch(80, 34) end)                 -- «Сохранить и выйти»
 emu.at(226, function() shot("11_light") end)
 emu.at(228, function() emu.touch(45, 48) end)                 -- «Выход из программы.»
 emu.endTime = tonumber(os.getenv("EMU_END")) or 232

@@ -7,8 +7,10 @@ local T = require("ui.theme")
 
 local M = {}
 
-local X, Y, W, H = 35, 10, 65, 27
-local MAX_ROWS = 13
+local X, Y, W, H = 35, 9, 65, 29
+local ME_STEPS = {20, 30, 60}
+local fmt = require("ui.format")
+local MAX_ROWS = 9
 
 -- Черновик: правки применяются только по «Сохранить и выйти»
 local draft
@@ -17,12 +19,16 @@ local function copyList(t) local r = {} for i, v in ipairs(t) do r[i] = v end re
 
 function M.open(ui)
     local cfg = ui.app.cfg
+    local config = require("core.config")
     draft = {
         threshold = tostring(math.floor(cfg.threshold)),
-        theme = cfg.theme == "light",
+        theme = cfg.theme,
         updateCheck = cfg.updateCheck,
         debugLog = cfg.debugLog,
         autoRestart = cfg.autoRestart,
+        meInterval = cfg.meInterval,
+        units = {},
+        page = "main",          -- "main" | "units"
         users = copyList(cfg.users),
         nick = "",
         focus = nil,           -- "threshold" | "nick"
@@ -31,6 +37,7 @@ function M.open(ui)
         cursorOn = true,
         scroll = 0,
     }
+    for _, k in ipairs(config.UNIT_KEYS) do draft.units[k] = cfg.units[k] or cfg.metric end
 end
 
 function M.wakeIn(ui)
@@ -54,15 +61,19 @@ local function save(ui, player)
     end
     local thr = tonumber(draft.threshold)
     if thr then cfg.threshold = math.floor(thr) end
-    cfg.theme = draft.theme and "light" or "dark"
+    cfg.theme = draft.theme
     cfg.updateCheck = draft.updateCheck
     cfg.debugLog = draft.debugLog
     cfg.autoRestart = draft.autoRestart
+    local meChanged = cfg.meInterval ~= draft.meInterval
+    cfg.meInterval = draft.meInterval
+    for k, v in pairs(draft.units) do cfg.units[k] = v end
     cfg.users = draft.users
     cfg.firstStart = false
     app.log:setFileLevel(cfg.debugLog and "debug" or "info")
     app.saveConfig()
     app.actions:syncUsers()
+    if meChanged then app:applyMeInterval() end
     app.log:info("Настройки сохранены!")
     app.state:touch()
     close(ui)
@@ -92,9 +103,72 @@ local function toggleRow(ui, id, y, title, label, key)
     ui:hit(X + 3, Y + y + 1, X + 24, Y + y + 3, function() draft[key] = not draft[key] end, id)
 end
 
+-- Кнопка-переключатель «◄ значение ►»: нажатие выбирает следующее значение
+-- Кнопка-переключатель с заголовком над ней: x1..x2 — края кнопки, y — строка заголовка (абсолютные)
+-- nav = true — кнопка перехода (только «►»)
+local function cycleBox(ui, id, x1, x2, y, title, label, onClick, nav)
+    G.text(x1, y, 0x000000, title)
+    G.button(x1 + 1, y + 1, x2 - x1 - 1, "", 0x444444, 0xffffff, ui:isPressed(id))
+    if not nav then G.text(x1 + 2, y + 2, 0xffffff, "◄") end
+    G.center(x1 + 3, x2 - x1 - 5, 0xffffff, label, y + 2)
+    G.text(x2 - 2, y + 2, 0xffffff, "►")
+    ui:hit(x1, y + 1, x2, y + 3, onClick, id)
+end
+
+-- dx — сдвиг вправо (0 — левая колонка окна)
+local function cycleRow(ui, id, y, title, label, onClick, dx)
+    local x = X + (dx or 0)
+    G.text(x + 3, Y + y, 0x000000, title)
+    G.button(x + 4, Y + y + 1, 20, "", 0x444444, 0xffffff, ui:isPressed(id))
+    G.text(x + 5, Y + y + 2, 0xffffff, "◄")
+    G.center(x + 6, 17, 0xffffff, label, Y + y + 2)
+    G.text(x + 23, Y + y + 2, 0xffffff, "►")
+    ui:hit(x + 3, Y + y + 1, x + 24, Y + y + 3, onClick, id)
+end
+
+-- Страница «Единицы измерения»: свои единицы у каждой панели главного экрана
+local UNIT_ROWS = {
+    {key = "reactor", title = "Генерация (виджеты)", kind = "energy"},
+    {key = "energy", title = "Генерация всех", kind = "energy"},
+    {key = "flux", title = "Поток Flux", kind = "energy"},
+    {key = "fluid", title = "Жидкость в МЭ", kind = "fluid"},
+    {key = "threshold", title = "Порог жидкости", kind = "fluid"},
+}
+
+-- Окно страницы единиц: та же ширина, ниже основного; две ровные колонки по 3 строки
+local UY, UH = 14, 21
+local COLS = {{X + 3, X + 31}, {X + 34, X + 62}}
+
+local function drawUnits(ui)
+    G.box(X - 1, UY, W + 2, UH, T.modal)
+    ui:hit(1, 1, 160, 50, function() close(ui) end)
+    ui:hit(X - 1, UY, X + W, UY + UH - 1, function() end)
+    G.center(X, W, 0x000000, "Единицы измерения", UY + 1)
+    for i, row in ipairs(UNIT_ROWS) do
+        local col = COLS[i <= 3 and 1 or 2]
+        local y = UY + 3 + ((i - 1) % 3) * 4
+        local labels = fmt.UNIT_LABEL[row.kind]
+        cycleBox(ui, "unit_" .. row.key, col[1], col[2], y, row.title, labels[draft.units[row.key]] or "Авто", function()
+            local order, cur = fmt.METRIC_ORDER, 1
+            for j, m in ipairs(order) do if m == draft.units[row.key] then cur = j end end
+            draft.units[row.key] = order[cur % #order + 1]
+        end)
+    end
+    -- третья строка правой колонки — подсказка
+    G.text(COLS[2][1], UY + 12, 0x555555, "«Авто» подбирает k / m / g")
+    G.text(COLS[2][1], UY + 13, 0x555555, "по величине числа")
+    local by = UY + UH - 4
+    ui:button("unitsBack", COLS[1][1] + 1, by, COLS[1][2] - COLS[1][1] - 1, "◄ Назад", 0x444444, 0xffffff,
+        function() draft.page = "main" end)
+    ui:button("save", COLS[2][1] + 1, by, COLS[2][2] - COLS[2][1] - 1, "Сохранить и выйти",
+        ui:isPressed("save") and T.purple or T.purpleDark, 0xffffff, function(_, _, player) save(ui, player) end)
+    G.text(X + 1, UY + UH - 1, 0x999999, "P.S. Нажмите в любом месте вне окна, чтобы выйти без сохранения")
+end
+
 function M.draw(ui)
     if not draft then M.open(ui) end
     local app = ui.app
+    if draft.page == "units" then drawUnits(ui) return end
     G.box(X - 1, Y, W + 2, H, T.modal)
     -- клик мимо окна — выйти без сохранения
     ui:hit(1, 1, 160, 50, function() close(ui) end)
@@ -103,21 +177,38 @@ function M.draw(ui)
     G.center(X, W, 0x000000, "Меню настроек приложения ReactorControl v" .. app.VERSION_SHORT, Y + 1)
 
     -- порог
-    G.text(X + 7, Y + 3, 0x000000, "Порог жидкости (mB)")
+    G.text(X + 3, Y + 3, 0x000000, "Порог жидкости (mB)")
     G.field(X + 3, Y + 5, 22, draft.threshold, "Введите порог(Mb)", draft.focus == "threshold", draft.cursorOn)
     ui:hit(X + 3, Y + 4, X + 24, Y + 6, function() draft.focus = "threshold" draft.cursorOn = true draft.blinkAt = ui:clock() end)
 
-    toggleRow(ui, "swTheme", 7, "Тема по умолчанию", "Светлая", "theme")
+    -- тема: кнопка перебирает Тёмная -> Светлая
+    cycleRow(ui, "swTheme", 7, "Тема оформления", T.NAMES[draft.theme] or draft.theme, function()
+        local cur = 1
+        for i, n in ipairs(T.ORDER) do if n == draft.theme then cur = i end end
+        draft.theme = T.ORDER[cur % #T.ORDER + 1]
+    end)
     toggleRow(ui, "swUpdate", 11, "Новые версии приложения", "Проверять", "updateCheck")
     toggleRow(ui, "swDebug", 15, "Расширенное логирование", "Включено", "debugLog")
     toggleRow(ui, "swAuto", 19, "Автозапуск реакторов", "Включён", "autoRestart")
+    cycleRow(ui, "swMe", 23, "Обновление данных МЭ", "раз в " .. draft.meInterval .. " с", function()
+        local nextV = ME_STEPS[1]
+        for i, v in ipairs(ME_STEPS) do
+            if v == draft.meInterval then nextV = ME_STEPS[i % #ME_STEPS + 1] end
+        end
+        draft.meInterval = nextV
+    end)
 
-    ui:button("save", X + 5, Y + H - 4, 18, "Сохранить и выйти", ui:isPressed("save") and T.purple or T.purpleDark, 0xffffff, function(_, _, player) save(ui, player) end)
+    -- единицы измерения: отдельная страница этого окна (раньше кнопка «Метрика» на главном экране)
+    cycleBox(ui, "units", X + 29, X + 62, Y + 19, "Единицы измерения", "Настроить", function()
+        draft.page = "units" draft.focus = nil
+    end, true)
+    -- на одной строке с «Обновлением данных МЭ», во всю ширину правой колонки
+    ui:button("save", X + 30, Y + 24, 32, "Сохранить и выйти", ui:isPressed("save") and T.purple or T.purpleDark, 0xffffff, function(_, _, player) save(ui, player) end)
     G.text(X + 1, Y + H - 1, 0x999999, "P.S. Нажмите в любом месте вне окна, чтобы выйти без сохранения")
 
     -- белый список
     G.text(X + 29, Y + 3, 0x000000, "Игроки добавленные в белый список:")
-    local wx, wy, ww, wh = X + 30, Y + 4, 32, 18
+    local wx, wy, ww, wh = X + 30, Y + 4, 32, MAX_ROWS + 5
     G.rect(wx, wy, ww, 1, 0x333333)
     G.rect(wx - 1, wy + 1, ww + 2, wh - 2, 0x333333)
     G.rect(wx, wy + wh - 1, ww, 1, 0x333333)
@@ -142,10 +233,10 @@ function M.draw(ui)
             G.center(wx + 1, ww - 2, 0xcbcbcb, "* Пусто *", yy)
         end
     end
-    G.field(X + 30, Y + 20, 24, draft.nick, draft.nickHint or "Введите никнейм", draft.focus == "nick", draft.cursorOn,
+    G.field(X + 30, wy + wh - 2, 24, draft.nick, draft.nickHint or "Введите никнейм", draft.focus == "nick", draft.cursorOn,
         0x353535, 0x333333, draft.nickHint and 0xff0000 or 0xececec)
-    ui:hit(X + 30, Y + 19, X + 53, Y + 21, function() draft.focus = "nick" draft.nickHint = nil draft.cursorOn = true draft.blinkAt = ui:clock() end)
-    ui:button("add", X + 56, Y + 19, 5, "ADD", ui:isPressed("add") and 0x21ff21 or 0x37c72a, 0xffffff, function() addNick(ui) end)
+    ui:hit(X + 30, wy + wh - 3, X + 53, wy + wh - 1, function() draft.focus = "nick" draft.nickHint = nil draft.cursorOn = true draft.blinkAt = ui:clock() end)
+    ui:button("add", X + 56, wy + wh - 3, 5, "ADD", ui:isPressed("add") and 0x21ff21 or 0x37c72a, 0xffffff, function() addNick(ui) end)
 
     -- мигание курсора
     if draft.focus and ui:clock() - draft.blinkAt >= 0.5 then

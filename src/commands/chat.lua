@@ -37,7 +37,7 @@ commands["@help"] = function(app) for _, l in ipairs(HELP) do say(app, l) end en
 
 commands["@status"] = function(app)
     local st, cfg = app.state, app.cfg
-    local val, unit = fmt.si(st:totalRf(), cfg.metric)
+    local val, unit = fmt.si(st:totalRf(), cfg.units and cfg.units.energy or cfg.metric)
     say(app, "§e=== Статус комплекса ===")
     say(app, "§aГенерация: §f" .. val .. " " .. unit .. "RF/t §aРасход: §f" .. fmt.compact((st:totalDrain())) .. " mB/s")
     local me = st.me

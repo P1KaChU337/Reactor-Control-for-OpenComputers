@@ -13,11 +13,12 @@ local fluxHw = require("hw.flux")
 local Http = require("net.http")
 local remote = require("net.remote")
 local chat = require("commands.chat")
+local Stats = require("core.stats")
 
 local App = {}
 App.__index = App
 
-App.VERSION = "2.0.1"
+App.VERSION = "2.0.2"
 App.VERSION_SHORT = "2.0"
 -- Откуда брать обновления v2: version_v2.txt, changelog_v2.lua, about_v2.txt в корне ветки
 App.UPDATE_BRANCH = "main"
@@ -37,7 +38,7 @@ App.POLL = {
 }
 
 -- deps: component, computer, event, clock (по умолчанию computer.uptime),
---       configPath, legacyConfigPath, logPath, onStartPolicy
+--       configPath, legacyConfigPath, logPath, statsPath, onStartPolicy
 function App.new(deps)
     local self = setmetatable({}, App)
     self.component = deps.component
@@ -50,6 +51,7 @@ function App.new(deps)
     self.cfg = cfg
     self.cfgInfo = info
     self.state = State.new(self.clock)
+    self.stats = Stats.new({clock = self.clock, path = deps.statsPath})
     self.proxies = {reactors = {}}
     self.scheduler = Scheduler.new(self.clock, function(task, err)
         self.log:error("Задача " .. task.name .. ": " .. tostring(err))
@@ -89,11 +91,20 @@ function App:pollMe()
         self.scheduler:runSoon("me", me.cooldownUntil - now)
     elseif res == "ok" and me.amount and me.amount <= self.cfg.threshold then
         -- пока хладагента мало, проверяем чаще, чтобы быстрее запустить реакторы обратно
-        self.scheduler:runSoon("me", 20)
+        self.scheduler:runSoon("me", math.min(20, self.cfg.meInterval))
     elseif res == "error" then
         self.log:warn("МЭ: " .. tostring(me.error))
     end
     self.state:touch()
+end
+
+-- Новый интервал опроса МЭ (из настроек): следующий опрос — не позже, чем через новый интервал
+function App:applyMeInterval()
+    local t = self.scheduler.tasks.me
+    if not t then return end
+    t.interval = self.cfg.meInterval
+    local latest = self.clock() + t.interval
+    if t.due > latest then t.due = latest end
 end
 
 function App:forEachOnline(fn)
@@ -147,12 +158,15 @@ function App:schedule()
     s:every("static", P.static[1], function()
         self:forEachOnline(function(r, p) reactorHw.pollStatic(r, p) end)
     end, P.static[2])
-    s:every("me", P.me[1], function() self:pollMe() end, P.me[2])
+    s:every("me", self.cfg.meInterval, function() self:pollMe() end, P.me[2])
     s:every("flux", P.flux[1], function()
         if fluxHw.read(self.proxies.flux, self.state.flux) then self.state:touch() end
     end, P.flux[2])
     s:every("scan", P.scan[1], function() self:scan() end, P.scan[2])
     s:every("logflush", P.logflush[1], function() self.log:flush() end, P.logflush[2])
+    -- статистика и журнал аварий: замер раз в секунду, сохранение раз в минуту
+    s:every("tally", 1, function(now) self.stats:tick(self.state, now) end, 0.07)
+    s:every("statsave", 60, function() self.stats:save() end, 30)
     -- доступ к компьютеру: дозаписать тех, кому не удалось выдать (игрок был не в сети), и сверить список
     s:every("users", 30, function() self.actions:syncUsers() end, 15)
     -- сеть: запросы продвигаются шагами, данные с GitHub обновляются редко
@@ -284,6 +298,8 @@ function App:requestRestart() self.exitReason = "restart" self.running = false e
 function App:shutdown()
     self.log:warn("Завершаю работу программы...")
     self.actions:stop(nil, "выход")
+    self.stats:tick(self.state)
+    self.stats:save()
     self.log:flush()
 end
 

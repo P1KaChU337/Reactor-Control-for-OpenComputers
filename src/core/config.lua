@@ -55,6 +55,18 @@ local function addressMap(v)
     return res
 end
 
+-- Единицы для каждой панели отдельно: ключ -> "auto" | "" | "k" | "m" | "g"
+M.UNIT_KEYS = {"reactor", "fluid", "threshold", "flux", "energy"}
+local METRICS = {auto = true, [""] = true, k = true, m = true, g = true}
+local function unitsMap(v)
+    if type(v) ~= "table" then return nil end
+    local res = {}
+    for _, k in ipairs(M.UNIT_KEYS) do
+        if METRICS[v[k]] then res[k] = v[k] end
+    end
+    return res
+end
+
 M.SCHEMA = {
     version          = {default = M.VERSION, check = numRange(1)},
     threshold        = {default = 50000, check = numRange(0, 1e15)},   -- порог хладагента в ME, mB
@@ -64,7 +76,9 @@ M.SCHEMA = {
     updateCheck      = {default = true, check = bool},
     debugLog         = {default = false, check = bool},
     firstStart       = {default = true, check = bool},
-    metric           = {default = "auto", check = oneOf("auto", "", "k", "m", "g")},
+    splash           = {default = true, check = bool},             -- заставка при запуске (графический режим)
+    metric           = {default = "auto", check = oneOf("auto", "", "k", "m", "g")},   -- v2.0.0: одни единицы на всё
+    units            = {default = {}, check = unitsMap},   -- v2.0.1: единицы по панелям (нет ключа — берётся metric)
     reactorSlots     = {default = {}, check = addressMap},
     -- защита
     autoRestart      = {default = true, check = bool},    -- запускать реактор обратно, когда авария прошла
@@ -82,6 +96,7 @@ M.SCHEMA = {
     bufferStopPct    = {default = 0.5, check = numRange(0.05, 0.95)}, -- запасной порог, если расход неизвестен совсем
     drainFactor      = {default = 100, check = numRange(1, 10000)}, -- пока расход не замерен: номинал x N (замер с сервера)
     coolantName      = {default = "low_temperature_refrigerant", check = function(v) if type(v) == "string" and #v > 0 then return v end end},
+    meInterval       = {default = 60, check = numRange(20, 600)},  -- опрос хладагента в МЭ раз в N с (при нехватке — чаще)
     meLostSec        = {default = 180, check = numRange(30, 3600)}, -- нет данных ME дольше N с => авария
     onStart          = {default = "stop", check = oneOf("stop", "adopt")}, -- при старте программы: остановить всё / подхватить работающие
     maxAutoRestarts  = {default = 3, check = numRange(0, 100)},   -- автозапусков за окно, потом нужен ручной
@@ -118,6 +133,10 @@ function M.normalize(raw)
                 c[k] = nv
             end
         end
+    end
+    -- панели без своих единиц берут общие (так переносится выбор из 2.0.0)
+    for _, k in ipairs(M.UNIT_KEYS) do
+        if c.units[k] == nil then c.units[k] = c.metric end
     end
     for k in pairs(raw) do
         if not M.SCHEMA[k] then warnings[#warnings + 1] = "config: неизвестный ключ " .. tostring(k) .. " пропущен" end

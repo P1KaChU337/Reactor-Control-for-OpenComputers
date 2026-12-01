@@ -33,12 +33,18 @@ end
 
 function UI:clock() return self.app.clock() end
 
-function UI:theme() return self.app.cfg.theme == "light" and theme.light or theme.dark end
+function UI:theme() return theme.get(self.app.cfg.theme) end
 
 function UI:background()
     local t = self:theme()
     if self.images[t.name] == nil then
         local pic, err = image.load(self.imagesDir .. "/" .. t.image)
+        if pic and t.recolor then
+            for layer = 3, 4 do
+                local arr = pic[layer]
+                for i = 1, #arr do arr[i] = t.recolor[arr[i]] or arr[i] end
+            end
+        end
         self.images[t.name] = pic or false
         if not pic then self.app.log:error("Нет картинки " .. t.image .. ": " .. tostring(err)) end
     end
@@ -71,9 +77,26 @@ function UI:closeModal()
     self:invalidate()
 end
 
+-- Заставка (ui/splash.lua) поверх всего на первые секунды работы
+function UI:startSplash() self.splashStart = self:clock() end
+
+function UI:splashActive()
+    if not self.splashStart then return false end
+    if self:clock() - self.splashStart < require("ui.splash").DURATION then return true end
+    self:endSplash()
+    return false
+end
+
+function UI:endSplash()
+    self.splashStart = nil
+    self.dirty = true
+    self.buffer.clear(0x000000)
+end
+
 -- Сколько можно спать до следующего кадра (для главного цикла)
 function UI:timeUntilNext()
     local now = self:clock()
+    if self.splashStart then return math.max(0, self.lastFrame + UI.MIN_FRAME - now) end
     local t = self.nextClock - now
     for _, untilT in pairs(self.pressed) do
         if untilT > now and untilT - now < t then t = untilT - now end
@@ -88,6 +111,14 @@ end
 
 function UI:frame(force)
     local now = self:clock()
+    if self:splashActive() then
+        if not force and now - self.lastFrame < UI.MIN_FRAME then return false end
+        self.lastFrame = now
+        self.hits = {}
+        require("ui.splash").draw(self, now - self.splashStart)
+        self.buffer.drawChanges()
+        return true
+    end
     -- найдено обновление: показать окно один раз (если сейчас не открыто другое окно)
     local latest = self.app.remote and self.app.remote.latest
     if latest and self.updateShown ~= latest and not self.modal then
@@ -107,7 +138,7 @@ function UI:frame(force)
     self.lastFrame = now
     self.drawnVersion = state.version
     self.dirty = false
-    self.nextClock = now + UI.CLOCK_INTERVAL
+    self.nextClock = now + (self:theme().festive and require("ui.festive").STEP or UI.CLOCK_INTERVAL)
     self.hits = {}
     self.main.draw(self)
     if self.modal then
@@ -133,6 +164,7 @@ end
 
 function UI:touch(x, y, button, player)
     if not self:allowed(player) then return false end
+    if self.splashStart then self:endSplash() return true end   -- нажатие пропускает заставку
     for i = #self.hits, 1, -1 do
         local h = self.hits[i]
         if x >= h.x1 and x <= h.x2 and y >= h.y1 and y <= h.y2 then
@@ -153,6 +185,7 @@ end
 
 function UI:key(char, code, player)
     if not self:allowed(player) then return end
+    if self.splashStart then self:endSplash() return end
     if self.modal and self.modal.key then
         self.modal.key(self, char, code, player)
         self:invalidate()

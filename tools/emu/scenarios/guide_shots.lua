@@ -27,7 +27,7 @@ emu.http = {
 local fs = require("filesystem")
 fs.makeDirectory("/home/reactorcontrol/data")
 local f = io.open("/home/reactorcontrol/data/config.cfg", "w")
-f:write('{firstStart = false, users = {"P1KaChU337", "oGoOgO"}, usersApplied = {"P1KaChU337", "oGoOgO"}, threshold = 500000}')
+f:write('{firstStart = false, splash = false, users = {"P1KaChU337", "oGoOgO"}, usersApplied = {"P1KaChU337", "oGoOgO"}, threshold = 500000}')
 f:close()
 
 -- 6 реакторов: 5 жидкостных (MOX), 1 воздушный; у стержней разный остаток топлива
@@ -93,8 +93,8 @@ emu.at(307, function() shot("forget") end)
 emu.at(308, function() emu.touch(5, 5) end)
 -- светлая тема
 emu.at(310, function() emu.touch(6, 45) end)
-emu.at(311, function() emu.touch(45, 19) end)
-emu.at(312, function() emu.touch(50, 34) end)
+emu.at(311, function() emu.touch(45, 18) end)
+emu.at(312, function() emu.touch(80, 34) end)
 emu.at(315, function() shot("light") end)
 emu.endTime = 316
 emu.runVirtual("/home/reactorcontrol/main.lua")

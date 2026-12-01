@@ -7,7 +7,7 @@ emu.install("../../src", "/home/reactorcontrol")
 local fs = require("filesystem")
 fs.makeDirectory("/home/reactorcontrol/data")
 local f = io.open("/home/reactorcontrol/data/config.cfg", "w")
-f:write('{firstStart = false, users = {"P1KaChU337"}, usersApplied = {"P1KaChU337"}, threshold = 500000}')
+f:write('{firstStart = false, splash = false, users = {"P1KaChU337"}, usersApplied = {"P1KaChU337"}, threshold = 500000}')
 f:close()
 local rs = {}
 local fuelBase = {3900, 6200, 2500, 7400, 5100, 8300}

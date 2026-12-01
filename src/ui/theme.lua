@@ -41,6 +41,9 @@ M.light = {
 }
 
 -- общие цвета
+M.NAMES = {dark = "Тёмная", light = "Светлая"}
+M.ORDER = {"dark", "light"}
+
 M.red = 0xfd3232
 M.redPressed = 0xfb3737
 M.green = 0x2beb1a
@@ -52,6 +55,6 @@ M.modal = 0xcccccc
 M.coolantBottom = 0x0044ff
 M.coolantTop = 0x00c8ff
 
-function M.get(name) return name == "light" and M.light or M.dark end
+function M.get(name) return M[name] and M.NAMES[name] and M[name] or M.dark end
 
 return M

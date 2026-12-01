@@ -47,6 +47,14 @@ function M.hms(seconds)
     return string.format("%02d:%02d:%02d", h, m, s)
 end
 
+-- Длинные промежутки: "3 д 04:12:05", до суток — как hms
+function M.duration(seconds)
+    if type(seconds) ~= "number" or seconds ~= seconds or seconds < 0 then return "--:--:--" end
+    local d = math.floor(seconds / 86400)
+    if d == 0 then return M.hms(seconds) end
+    return d .. " д " .. M.hms(seconds % 86400)
+end
+
 function M.percent(v, max)
     if not v or not max or max <= 0 then return "--" end
     return string.format("%d%%", math.floor(v / max * 100 + 0.5))
@@ -54,5 +62,10 @@ end
 
 M.METRIC_ORDER = {"auto", "", "k", "m", "g"}
 M.METRIC_LABEL = {auto = "Auto", [""] = "Rf, Mb", k = "kRf, kMb", m = "mRf, mMb", g = "gRf, gMb"}
+-- Подписи единиц по виду величины (окно «Единицы измерения»)
+M.UNIT_LABEL = {
+    energy = {auto = "Авто", [""] = "Rf/t", k = "kRf/t", m = "mRf/t", g = "gRf/t"},
+    fluid = {auto = "Авто", [""] = "Mb", k = "kMb", m = "mMb", g = "gMb"},
+}
 
 return M

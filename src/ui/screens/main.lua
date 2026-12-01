@@ -12,7 +12,8 @@ M.WIDGET_W, M.WIDGET_H = 34, 16
 M.WIDGETS = {{8, 7}, {45, 7}, {82, 7}, {8, 24}, {45, 24}, {82, 24}}
 M.CONSOLE_W = 34
 
-local function metricLabel(cfg) return fmt.METRIC_LABEL[cfg.metric] or "Auto" end
+-- Единицы панели (настройки → «Единицы измерения»)
+local function unit(cfg, key) return cfg.units and cfg.units[key] or cfg.metric end
 
 -------------------------------------------------------------------------------
 -- Виджет реактора
@@ -63,7 +64,7 @@ local function drawWidget(ui, slot, r)
     local function row(text, color) G.text(tx, line, color or tc, G.fit(text, W - 5)) line = line + 1 end
 
     row("Нагрев: " .. (r.temp and (r.temp .. "°C") or "-"))
-    local val, unit = fmt.si(r.running and r.rf or 0, cfg.metric)
+    local val, unit = fmt.si(r.running and r.rf or 0, unit(cfg, "reactor"))
     row("Ген: " .. val .. " " .. unit .. "RF/t")
     row("Тип: " .. (r.kind == "fluid" and "Жидкостный" or r.kind == "air" and "Воздушный" or "-"))
     if status == "fault" then
@@ -107,13 +108,13 @@ local function drawWidget(ui, slot, r)
         label, color = "Заблокирован", 0x666666
         onClick = function() app.actions:start(slot, "кнопка") end   -- напишет в журнал, что делать
     elseif r.running then
-        label, color = "Отключить", T.red
+        label, color = "Отключить", (th.red or T.red)
         onClick = function() app.actions:stop(slot, "кнопка") end
     elseif r.desired and r.halted and not r.faults.buffer_low and not r.faults.unstable then
-        label, color = "Отменить", T.red      -- ждёт автозапуска: можно отказаться
+        label, color = "Отменить", (th.red or T.red)      -- ждёт автозапуска: можно отказаться
         onClick = function() app.actions:stop(slot, "кнопка") end
     else
-        label, color = "Включить", T.green
+        label, color = "Включить", (th.green or T.green)
         onClick = function() app.actions:start(slot, "кнопка") end
     end
     local bw = 14
@@ -122,7 +123,7 @@ end
 
 local function drawWidgets(ui)
     local th, state = ui:theme(), ui.app.state
-    G.rect(5, 5, 114, 37, th.bg4)
+    if not th.festive then G.rect(5, 5, 114, 37, th.bg4) end
     if state:count() == 0 then
         G.rect(37, 19, 50, 3, th.bg2)
         G.box(36, 19, 52, 3, th.bg2)
@@ -205,7 +206,7 @@ local function drawFluid(ui, flux)
         G.text(132, y + 1, th.error, "МЭ не подключена")
         return
     end
-    local val, unit = fmt.si(me.amount or 0, app.cfg.metric)
+    local val, unit = fmt.si(me.amount or 0, unit(app.cfg, "fluid"))
     G.number(143, y + 1, me.amount and val or "-", th.text, unit .. "Mb", th.text)
 end
 
@@ -230,26 +231,25 @@ local function drawThreshold(ui, flux)
         local v = app.cfg.threshold
         app.actions:setThreshold(math.max(0, v - thresholdStep(math.max(v - 1, 0))))
     end, "thrMinus")
-    local val, unit = fmt.si(app.cfg.threshold, app.cfg.metric)
+    local val, unit = fmt.si(app.cfg.threshold, unit(app.cfg, "threshold"))
     G.number(144, y + 1, val, th.text, unit .. "Mb", th.text)
 end
 
+-- Flux: у игроков вход обычно равен выходу (лишнее уходит в материю), поэтому одно число — поток.
+-- Если вход и выход разошлись больше чем на 2%, справа в заголовке пометка.
 local function drawFlux(ui)
-    local th, f = ui:theme(), ui.app.state.flux
+    local th, app, f = ui:theme(), ui.app, ui.app.state.flux
     local y = 36
-    panel(th, y, 4, "Общий вход/выход в Flux сети:", y - 1, y + 1)
-    G.text(142, y + 1, th.bg2, S.divider[7])
-    G.text(142, y + 2, th.bg2, S.divider[1])
-    G.text(142, y + 3, th.bg2, S.divider[1])
+    panel(th, y, 4, "Поток Flux сети:", y - 1, y + 1)
     G.icon(125, y + 2, S.iconBolt, 0xff2200)
-    local function num(v)
-        local s = fmt.compact(v or 0)
-        return (s:gsub("%a", "")), (s:match("%a") or "")
+    local inp, out = f.input or 0, f.output or 0
+    local val, unit = fmt.si(out > 0 and out or inp, unit(app.cfg, "flux"))
+    G.number(144, y + 2, val, th.text, unit .. "Rf/t", th.text)
+    local diff = inp - out
+    if math.abs(diff) > math.max(1, 0.02 * math.max(inp, out)) then
+        local note = (diff > 0 and "излишек " or "нехватка ") .. fmt.compact(math.abs(diff))
+        G.text(158 - G.wlen(note), y, th.warn, note)
     end
-    local iv, iu = num(f.input)
-    local ov, ou = num(f.output)
-    G.number(136, y + 2, iv, th.text, iu .. "RF/t", th.text)
-    G.number(152, y + 2, ov, th.text, ou .. "RF/t", th.text)
 end
 
 local function drawGeneration(ui, flux)
@@ -257,7 +257,7 @@ local function drawGeneration(ui, flux)
     local y = flux and 41 or 40
     panel(th, y, 4, "Генерация всех реакторов:", y - 1, y + 1)
     G.icon(125, y + 2, S.iconBolt, 0xffc400)
-    local val, unit = fmt.si(app.state:totalRf(), app.cfg.metric)
+    local val, unit = fmt.si(app.state:totalRf(), unit(app.cfg, "energy"))
     G.number(144, y + 2, val, th.text, unit .. "Rf/t", th.text)
 end
 
@@ -265,7 +265,7 @@ local function drawTime(ui, flux)
     local th, app = ui:theme(), ui.app
     local y = flux and 46 or 45
     panel(th, y, 4, nil, y - 1, y + 1)
-    G.text(124, y, th.text, "МЭ: Обн. ч/з..")
+    G.text(124, y, th.text, "МЭ обновится:")
     G.text(141, y, th.text, "Время работы:")
     G.text(139, y, th.bg2, S.divider[1])
     G.text(139, y + 1, th.bg2, S.divider[2])
@@ -304,26 +304,26 @@ local function drawStatus(ui)
     local total = state:totalDrain()
     G.text(90, 48, th.text, "жидкости: " .. fmt.compact(total) .. " mB/s")
     local on = state:anyRunning()
-    local c = on and 0x61ff52 or 0xfd3232
+    local c = on and (th.workOn or 0x61ff52) or (th.workOff or 0xfd3232)
     G.box(112, 46, 6, 3, c)
-    G.text(113, 47, on and 0x0d9f00 or 0x9d0000, on and "Work" or "Stop")
+    G.text(113, 47, on and (th.workOnText or 0x0d9f00) or (th.workOffText or 0x9d0000), on and "Work" or "Stop")
 end
 
 local function drawButtons(ui)
     local th, app = ui:theme(), ui.app
-    ui:button("settings", 5, 44, 4, "🔧", T.purple, 0xffffff, function() ui:openModal(require("ui.screens.settings")) end)
-    ui:button("info", 5, 47, 4, "ⓘ", T.purple, 0x05e2ff, function() ui:openModal(require("ui.screens.info")) end)
-    ui:button("stopAll", 13, 44, 24, "Отключить реакторы!", T.red, th.textBtn, function() app.actions:stop(nil, "кнопка") end)
-    ui:button("startAll", 41, 44, 23, "Запуск реакторов!", T.greenBig, th.textBtn, function() app.actions:start(nil, "кнопка") end)
-    ui:button("refreshMe", 68, 44, 18, "Пр.Обновить МЭ", th.btn, th.textBtn, function() app.actions:refreshMe() end)
-    ui:button("restart", 13, 47, 24, "Рестарт программы.", th.btn, th.textBtn, function() app:requestRestart() end)
+    ui:button("settings", 5, 44, 4, "🔧", (th.purple or T.purple), 0xffffff, function() ui:openModal(require("ui.screens.settings")) end)
+    ui:button("info", 5, 47, 4, "ⓘ", (th.purple or T.purple), 0x05e2ff, function() ui:openModal(require("ui.screens.info")) end)
+    ui:button("stopAll", 13, 44, 24, "Отключить реакторы!", (th.red or T.red), th.textBtn, function() app.actions:stop(nil, "кнопка") end)
+    ui:button("startAll", 41, 44, 23, "Запуск реакторов!", (th.greenBig or T.greenBig), th.textBtn, function() app.actions:start(nil, "кнопка") end)
+    -- «Пр.Обновить МЭ» и «Метрика» из v1 убраны: МЭ обновляется сама, единицы — в настройках
+    ui:button("stats", 68, 44, 18, "Статистика", th.btn, th.textBtn, function()
+        ui:openModal(require("ui.screens.stats"))
+    end)    ui:button("restart", 13, 47, 24, "Рестарт программы.", th.btn, th.textBtn, function() app:requestRestart() end)
     ui:button("exit", 41, 47, 23, "Выход из программы.", th.btn, th.textBtn, function() app:requestExit() end)
-    ui:button("metric", 68, 47, 18, "Метрика: " .. metricLabel(app.cfg), th.btn, th.textBtn, function()
-        local order, cur = fmt.METRIC_ORDER, 1
-        for i, m in ipairs(order) do if m == app.cfg.metric then cur = i end end
-        app.cfg.metric = order[cur % #order + 1]
-        app.saveConfig()
-        app.state:touch()
+    ui:button("journal", 68, 47, 18, "Журнал аварий", th.btn, th.textBtn, function()
+        local w = require("ui.screens.stats")
+        w.tab = 2
+        ui:openModal(w)
     end)
 end
 
@@ -331,6 +331,7 @@ function M.draw(ui)
     local th, app = ui:theme(), ui.app
     local bg = ui:background()
     if bg then ui.buffer.drawImage(1, 1, bg) else G.rect(1, 1, 160, 50, th.bg3) end
+    if th.festive then require("ui.festive").background(ui) end
     local flux = app.state.flux.present
     drawWidgets(ui)
     drawConsole(ui, flux)
@@ -341,6 +342,7 @@ function M.draw(ui)
     drawTime(ui, flux)
     drawStatus(ui)
     drawButtons(ui)
+    if th.festive then require("ui.festive").draw(ui, M.WIDGETS, M.WIDGET_W) end
     local ver = "Reactor Control v" .. app.VERSION_SHORT .. " by P1KaChU337"
     G.text(161 - G.wlen(ver), 50, th.version, ver)
 end

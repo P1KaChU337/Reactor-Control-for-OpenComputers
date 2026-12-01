@@ -102,7 +102,7 @@ local function reactorLines(app, r, now)
     else status, sc = "остановлен", C.dim end
     lines[1] = {{string.format("#%d ", r.slot), C.accent}, {kind .. "  ", C.dim}, {status, sc}}
     if not r.online then return lines end
-    local val, unit = fmt.si(r.running and r.rf or 0, cfg.metric)
+    local val, unit = fmt.si(r.running and r.rf or 0, cfg.units and cfg.units.reactor or cfg.metric)
     lines[2] = {{"   Ген: ", C.dim}, {val .. " " .. unit .. "RF/t", C.text},
         {"   Нагрев: ", C.dim}, {(r.temp and (r.temp .. "°C") or "-"), C.text}}
     if r.kind == "fluid" then
@@ -144,7 +144,7 @@ function TUI:drawStatus(x, y, w, h)
     if st.flux.present then
         add({{" Flux: ", C.dim}, {"вход " .. fmt.compact(st.flux.input or 0) .. " / выход " .. fmt.compact(st.flux.output or 0) .. " RF/t", C.text}})
     end
-    local val, unit = fmt.si(st:totalRf(), app.cfg.metric)
+    local val, unit = fmt.si(st:totalRf(), app.cfg.units and app.cfg.units.energy or app.cfg.metric)
     add({{" Генерация: ", C.dim}, {val .. " " .. unit .. "RF/t", C.text},
         {"   Расход: ", C.dim}, {fmt.compact((st:totalDrain())) .. " mB/s", C.text}})
     local up = math.floor(st:uptime())

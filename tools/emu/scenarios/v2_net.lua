@@ -18,7 +18,7 @@ emu.http = {
 local fs = require("filesystem")
 fs.makeDirectory("/home/reactorcontrol/data")
 local f = io.open("/home/reactorcontrol/data/config.cfg", "w")
-f:write('{firstStart = false, users = {"Boss"}, usersApplied = {"Boss"}}') f:close()
+f:write('{firstStart = false, splash = false, users = {"Boss"}, usersApplied = {"Boss"}}') f:close()
 
 for i = 1, 3 do emu.addComponent(mocks.reactor({fluid = i ~= 3})) end
 emu.addComponent(mocks.me())
