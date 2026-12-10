@@ -79,11 +79,24 @@ else
     app.ui = ui
     if app.cfg.splash then
         ui:startSplash()
-        ui:frame(true)   -- первый кадр заставки — сразу, пока идёт поиск реакторов
+        app.onInitStep = function(text) ui:splashStatus(text) end
+        ui:splashStatus("Загрузка...")   -- первый кадр — сразу, пока идёт поиск реакторов
     end
 end
 
+-- новогодний сезон по реальной дате: при запуске и раз в 30 минут (тема включается/выключается сама)
+local season = require("core.season")
+local function refreshSeason()
+    local fs = require("filesystem")
+    pcall(fs.makeDirectory, ROOT .. "/data")
+    local changed = season.update(season.realTime(fs, ROOT .. "/data/.clock"))
+    if changed and app.ui then app.ui:invalidate() end
+end
+refreshSeason()
+
 app:init()
+app.scheduler:every("season", 1800, refreshSeason, 1800)
+if app.ui then app.onInitStep = nil app.ui:splashReady() end
 if app.ui and app.cfg.firstStart then app.ui:openModal(require("ui.screens.settings")) end
 app:run()
 

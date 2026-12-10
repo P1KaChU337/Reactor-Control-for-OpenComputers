@@ -181,11 +181,13 @@ function M.draw(ui)
     G.field(X + 3, Y + 5, 22, draft.threshold, "Введите порог(Mb)", draft.focus == "threshold", draft.cursorOn)
     ui:hit(X + 3, Y + 4, X + 24, Y + 6, function() draft.focus = "threshold" draft.cursorOn = true draft.blinkAt = ui:clock() end)
 
-    -- тема: кнопка перебирает Тёмная -> Светлая
-    cycleRow(ui, "swTheme", 7, "Тема оформления", T.NAMES[draft.theme] or draft.theme, function()
+    -- тема: кнопка перебирает Тёмная -> Светлая (-> Новогодняя в сезон)
+    local order = T.order()
+    local shownTheme = T.get(draft.theme).name
+    cycleRow(ui, "swTheme", 7, "Тема оформления", T.NAMES[shownTheme] or shownTheme, function()
         local cur = 1
-        for i, n in ipairs(T.ORDER) do if n == draft.theme then cur = i end end
-        draft.theme = T.ORDER[cur % #T.ORDER + 1]
+        for i, n in ipairs(order) do if n == shownTheme then cur = i end end
+        draft.theme = order[cur % #order + 1]
     end)
     toggleRow(ui, "swUpdate", 11, "Новые версии приложения", "Проверять", "updateCheck")
     toggleRow(ui, "swDebug", 15, "Расширенное логирование", "Включено", "debugLog")

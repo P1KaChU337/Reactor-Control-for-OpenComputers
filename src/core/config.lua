@@ -72,7 +72,7 @@ M.SCHEMA = {
     threshold        = {default = 50000, check = numRange(0, 1e15)},   -- порог хладагента в ME, mB
     users            = {default = {}, check = stringList(16)},          -- белый список игроков
     usersApplied     = {default = {}, check = stringList(16)},          -- кому уже выдан computer.addUser
-    theme            = {default = "dark", check = oneOf("dark", "light")},
+    theme            = {default = "dark", check = oneOf("dark", "light", "newyear")},
     updateCheck      = {default = true, check = bool},
     debugLog         = {default = false, check = bool},
     firstStart       = {default = true, check = bool},

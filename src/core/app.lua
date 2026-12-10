@@ -18,7 +18,7 @@ local Stats = require("core.stats")
 local App = {}
 App.__index = App
 
-App.VERSION = "2.0.2"
+App.VERSION = "2.0.3"
 App.VERSION_SHORT = "2.0"
 -- Откуда брать обновления v2: version_v2.txt, changelog_v2.lua, about_v2.txt в корне ветки
 App.UPDATE_BRANCH = "main"
@@ -134,6 +134,11 @@ end
 
 function App:schedule()
     local P, s = App.POLL, self.scheduler
+    -- То, что App:init только что прочитал при поиске (scan опрашивает у каждого реактора статику,
+    -- состояние, статистику, стержни и буфер), в первый раз опрашивается через обычный интервал,
+    -- а не сразу: иначе в первую секунду — залп непрямых вызовов (по тику каждый), и подвисает
+    -- заставка. Защита (coolant, protect) и МЭ стартуют сразу, как и раньше.
+    local function later(key) return P[key][1] + P[key][2] end
     s:every("coolant", P.coolant[1], function(now)
         self:forEachOnline(function(r, p)
             -- работающие жидкостные — для защиты; остановленные защитой — чтобы решать об автозапуске по свежим данным
@@ -146,23 +151,23 @@ function App:schedule()
     s:every("protect", P.protect[1], function() self:protect() end, P.protect[2])
     s:every("running", P.running[1], function()
         self:forEachOnline(function(r, p) self.actions:observeRunning(r, reactorHw.pollRunning(p)) end)
-    end, P.running[2])
+    end, later("running"))
     s:every("stats", P.stats[1], function()
         self:forEachOnline(function(r, p) reactorHw.pollStats(r, p) end)
         self.state:touch()
-    end, P.stats[2])
+    end, later("stats"))
     s:every("rods", P.rods[1], function(now)
         self:forEachOnline(function(r, p) reactorHw.pollRods(r, p, now) end)
         self.state:touch()
-    end, P.rods[2])
+    end, later("rods"))
     s:every("static", P.static[1], function()
         self:forEachOnline(function(r, p) reactorHw.pollStatic(r, p) end)
-    end, P.static[2])
+    end, later("static"))
     s:every("me", self.cfg.meInterval, function() self:pollMe() end, P.me[2])
     s:every("flux", P.flux[1], function()
         if fluxHw.read(self.proxies.flux, self.state.flux) then self.state:touch() end
     end, P.flux[2])
-    s:every("scan", P.scan[1], function() self:scan() end, P.scan[2])
+    s:every("scan", P.scan[1], function() self:scan() end, later("scan"))
     s:every("logflush", P.logflush[1], function() self.log:flush() end, P.logflush[2])
     -- статистика и журнал аварий: замер раз в секунду, сохранение раз в минуту
     s:every("tally", 1, function(now) self.stats:tick(self.state, now) end, 0.07)
@@ -220,6 +225,11 @@ end
 
 function App:requestUpdate() self.exitReason = "update" self.running = false end
 
+-- шаг загрузки: заставка показывает, что сейчас делается (main.lua задаёт onInitStep)
+function App:initStep(text)
+    if self.onInitStep then pcall(self.onInitStep, text) end
+end
+
 function App:init()
     local log = self.log
     log:title("------Reactor Control v" .. App.VERSION_SHORT .. "------")
@@ -232,6 +242,7 @@ function App:init()
         self.saveConfig()
     end
     log:setFileLevel(self.cfg.debugLog and "debug" or "info")
+    self:initStep("Поиск реакторов и сетей...")
     self:scan()
     local st = self.state
     local offline = 0
@@ -242,6 +253,7 @@ function App:init()
     log:title("ChatBox: " .. (st.chat.present and "Подключен" or "Не подключен"))
     log:title("----------------------------------")
     -- Как в старой версии: при старте программы всё останавливается, запуск — кнопкой
+    self:initStep("Подготовка реакторов...")
     if self.cfg.onStart ~= "adopt" then
         self:forEachOnline(function(r, p)
             if r.running then reactorHw.deactivate(p) r.running = false end
@@ -249,6 +261,7 @@ function App:init()
     else
         self:forEachOnline(function(r) if r.running then r.desired = true end end)
     end
+    self:initStep("Белый список и чат...")
     self.actions:syncUsers()
     chat.attach(self)
     chat.greet(self)

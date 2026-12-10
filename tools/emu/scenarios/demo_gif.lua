@@ -3,7 +3,7 @@ local emu = __EMU__
 emu.nick = "P1KaChU337"   -- нажимает игрок из белого списка
 local mocks = require("mocks")
 local OUT = os.getenv("EMU_OUT") or "/tmp/rc_emu_out"
-local THEME = os.getenv("THEME") or "dark"
+local THEME = os.getenv("THEME") or "newyear"
 io.popen("mkdir -p " .. OUT):close()
 emu.install("../../src", "/home/reactorcontrol")
 local fs = require("filesystem")

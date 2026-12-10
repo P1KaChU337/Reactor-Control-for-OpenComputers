@@ -153,19 +153,31 @@ end
 scrReset(W, H)
 local gpuState = {bg = 0, fg = 0xFFFFFF}
 emu.gpuCalls = 0
+-- Медленное железо (как в настоящем OC): EMU_CALL_COST — секунд на вызов компонента
+-- (непрямой вызов занимает тик = 0.05 с), EMU_GPU_COST — секунд на вызов видеокарты
+-- (у GPU лимит вызовов за тик; кончился — компьютер ждёт следующего тика).
+emu.callCost = tonumber(os.getenv("EMU_CALL_COST") or "0") or 0
+emu.gpuCost = tonumber(os.getenv("EMU_GPU_COST") or "0") or 0
+local gpuDebt = 0
+local function gpuSpend()
+    if emu.gpuCost <= 0 or not emu.advance then return end
+    gpuDebt = gpuDebt + emu.gpuCost
+    if gpuDebt >= 0.05 then gpuDebt = gpuDebt - 0.05 emu.advance(0.05) end
+end
 local gpu = {type = "gpu", address = "gpu-0"}
 function gpu.getResolution() return W, H end
 function gpu.setResolution(w, h) scrReset(w, h) return true end
 function gpu.maxResolution() return 160, 50 end
 function gpu.bind() return true end
 function gpu.getScreen() return "screen-0" end
-function gpu.setBackground(c) emu.gpuCalls = emu.gpuCalls + 1 local o = gpuState.bg gpuState.bg = c return o end
-function gpu.setForeground(c) emu.gpuCalls = emu.gpuCalls + 1 local o = gpuState.fg gpuState.fg = c return o end
+function gpu.setBackground(c) emu.gpuCalls = emu.gpuCalls + 1 gpuSpend() local o = gpuState.bg gpuState.bg = c return o end
+function gpu.setForeground(c) emu.gpuCalls = emu.gpuCalls + 1 gpuSpend() local o = gpuState.fg gpuState.fg = c return o end
 function gpu.getBackground() return gpuState.bg end
 function gpu.getForeground() return gpuState.fg end
 function gpu.getDepth() return 8 end
 function gpu.set(x, y, s, vertical)
     emu.gpuCalls = emu.gpuCalls + 1
+    gpuSpend()
     -- Как в OC: широкий символ занимает 2 колонки, следующая колонка становится пробелом,
     -- и всё, что идёт дальше в строке, сдвигается вправо
     for _, cp in utf8.codes(s) do
@@ -187,6 +199,7 @@ function gpu.get(x, y)
 end
 function gpu.fill(x, y, w, h, c)
     emu.gpuCalls = emu.gpuCalls + 1
+    gpuSpend()
     for yy = y, y + h - 1 do for xx = x, x + w - 1 do
         if xx >= 1 and xx <= W and yy >= 1 and yy <= H then
             local i = (yy - 1) * W + xx
@@ -243,6 +256,7 @@ function component.proxy(a)
                 __call = function(_, ...)
                     emu.componentCalls = emu.componentCalls + 1
                     if p.__removed then error("no such component", 0) end
+                    if emu.callCost > 0 and emu.advance then emu.advance(emu.callCost) end
                     return v(...)
                 end,
                 __tostring = function() return "function" end,
@@ -412,7 +426,9 @@ function fs.list(p) local r = {} local h = io.popen("ls -1 '" .. realPath(p) .. 
 function fs.concat(...) return (table.concat({...}, "/"):gsub("/+", "/")) end
 function fs.path(p) return p:match("^(.*/)[^/]*$") or "" end
 function fs.name(p) return p:match("([^/]*)/?$") end
-function fs.lastModified() return 0 end
+-- реальное время (как на сервере OC — в мс): EMU_REAL_TIME=<unix-секунды> на старте, дальше идёт с виртуальным временем
+emu.realTime = tonumber(os.getenv("EMU_REAL_TIME") or "")
+function fs.lastModified() return emu.realTime and math.floor((emu.realTime + emu.time) * 1000) or 0 end
 preload.filesystem = function() return fs end
 
 -- shell / os.execute: перехватываем wget, rm, clear

@@ -1,6 +1,6 @@
 -- Заставка при запуске: логотип-атом (орбиты прорисовываются, электроны летают), крупная надпись
 -- REACTOR CONTROL (буквы появляются по одной со вспышкой), сайт и автор, полоса загрузки.
--- Рисуется вместо главного экрана первые DURATION секунд; главный цикл и защита в это время уже работают.
+-- Рисуется вместо главного экрана DURATION секунд анимации (после загрузки); защита в это время уже работает.
 -- Нажатие на экран или клавиша — пропустить.
 local unicode = require("unicode")
 local braille = require("ui.braille")
@@ -237,6 +237,8 @@ function M.draw(ui, t)
     buffer.drawText(bx, 41, 0x222222, string.rep("⣤", barW))
     if fill > 0 then buffer.drawText(bx, 41, 0x33dbff, string.rep("⣤", fill)) end
     center(buffer, 43, 0x444444, "v" .. ui.app.VERSION)
+    -- пока идёт загрузка — что сейчас делается
+    if ui.splashLoading and ui.splashText then center(buffer, 45, 0x666666, ui.splashText) end
 end
 
 return M

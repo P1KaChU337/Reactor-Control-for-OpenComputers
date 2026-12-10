@@ -77,12 +77,40 @@ function UI:closeModal()
     self:invalidate()
 end
 
--- Заставка (ui/splash.lua) поверх всего на первые секунды работы
-function UI:startSplash() self.splashStart = self:clock() end
+-- Заставка (ui/splash.lua) поверх всего на первые секунды работы.
+-- Время анимации (splashT) копится по нарисованным кадрам, а не по часам: шаг кадра не больше
+-- SPLASH_STEP. Пока идёт загрузка (app:init — десятки вызовов компонентов по тику каждый),
+-- анимация стоит и показывает, что грузится; потом проигрывается целиком. Если компьютер
+-- медленный, анимация замедляется, но не перескакивает.
+UI.SPLASH_STEP = 0.15
+UI.SPLASH_MAX_WALL = 20     -- страховка: заставка не дольше N секунд по часам
+
+function UI:startSplash()
+    self.splashStart = self:clock()
+    self.splashT = 0
+    self.splashLast = nil
+    self.splashLoading = true
+end
+
+-- шаг загрузки: показать надпись и сразу вывести кадр (во время app:init главного цикла ещё нет)
+function UI:splashStatus(text)
+    if not self.splashStart then return end
+    self.splashText = text
+    self:frame(true)
+end
+
+-- загрузка закончилась: анимация пойдёт с этого момента, время загрузки не засчитывается
+function UI:splashReady()
+    if not self.splashStart then return end
+    self.splashLoading = false
+    self.splashText = nil
+    self.splashLast = self:clock()
+end
 
 function UI:splashActive()
     if not self.splashStart then return false end
-    if self:clock() - self.splashStart < require("ui.splash").DURATION then return true end
+    local splash = require("ui.splash")
+    if self.splashT < splash.DURATION and self:clock() - self.splashStart < UI.SPLASH_MAX_WALL then return true end
     self:endSplash()
     return false
 end
@@ -115,7 +143,12 @@ function UI:frame(force)
         if not force and now - self.lastFrame < UI.MIN_FRAME then return false end
         self.lastFrame = now
         self.hits = {}
-        require("ui.splash").draw(self, now - self.splashStart)
+        if not self.splashLoading then
+            local dt = self.splashLast and math.min(now - self.splashLast, UI.SPLASH_STEP) or 0
+            self.splashT = self.splashT + math.max(0, dt)
+            self.splashLast = now
+        end
+        require("ui.splash").draw(self, self.splashT)
         self.buffer.drawChanges()
         return true
     end

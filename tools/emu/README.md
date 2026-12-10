@@ -24,6 +24,14 @@ lua5.3 emu.lua scenarios/legacy_smoke.lua
 python3 render.py /tmp/rc_emu_out/legacy_02_running.txt out.png   # нужен Pillow
 ```
 
+Медленное железо, как в настоящем OC (без него эмулятор считает все вызовы бесплатными):
+`EMU_CALL_COST=0.05` — секунд на вызов компонента (непрямой вызов занимает тик),
+`EMU_GPU_COST=0.002` — секунд на вызов видеокарты (лимит вызовов GPU за тик).
+
+```bash
+EMU_CALL_COST=0.05 EMU_GPU_COST=0.002 lua5.3 emu.lua scenarios/v2_splash_stats.lua
+```
+
 `render.py` также рендерит `.pic` (OCIF, метод 6): `python3 render.py home/images/reactorGUI.pic bg.png`.
 
 ## API сценария (`__EMU__`)
